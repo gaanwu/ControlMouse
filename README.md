@@ -1,17 +1,42 @@
-# ControlMouse ver 1.0
+# ControlMouse ver 2.0
 --------------------------
 # Description
-  This is a simple Win32 console application. It will automatically control you mouse to prevent computer enter sleep mode.
-the mouse patrol in the range 800 x 600 of screen. and right-click the mouse in a while seconds. The ControlMouse can be interrupted at
-any time you want, and it will activated automatically if mouse is idle for a while. enjoy it.
+  This is a simple Win32 console application. It keeps Windows awake
+  the way media players do, and only moves the mouse when you have
+  really been idle for a while.
+
+  - Sleep and display-off are prevented with
+    `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED |
+    ES_DISPLAY_REQUIRED)`. No mouse movement is needed for that.
+  - Mouse movement is only for apps that watch "last input"
+    (e.g. Teams / Slack presence). After 3 minutes idle, the cursor
+    moves to a random point inside the screen, slowly (6-12 seconds)
+    along a curved path, using `SendInput`. No clicks.
+  - Any real mouse movement aborts a move immediately, and the
+    cursor is left where you put it. Press Esc or Ctrl+C to stop;
+    the normal power policy is restored on exit.
+
+  See `controlMouse.cpp` for the tuning constants
+  (`kIdleThresholdMs`, `kMarginPx`, etc.).
 
 # Re-build the project
-  This project is developed by using MS visual studio 2019. and you can get it from the link https://visualstudio.microsoft.com
-  
+  This project is developed by using MS Visual Studio 2019. and you can get it from the link https://visualstudio.microsoft.com
+
 ----------------------------------------------------------------------------------------------------------------------------------------
 # 功能簡述
-  這是一個很簡單的win32 console mode的程式，程式運行時會自動的控制你的滑鼠，避免電腦進入待機模式。
-  滑鼠會在800x600的範圍中不斷的來回，一段時間後就會壓下滑鼠右鍵。動一下滑鼠，你就可以隨時中斷這個
-  控制程式並拿回滑鼠控制權，如果你的滑鼠又待機一段時間的話，程式就會自動回復運行。enjoy it.
+  這是一個很簡單的 win32 console mode 程式，v2.0 改用媒體播放器的做法
+  來防止待機／睡眠。
+
+  - 用 `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED |
+    ES_DISPLAY_REQUIRED)` 讓 Windows 不要關螢幕、不要睡眠，
+    這部分完全不需要動滑鼠。
+  - 滑鼠移動只是為了讓看「最後輸入時間」的程式（例如 Teams）
+    覺得你還在。閒置滿 3 分鐘後，才會用 `SendInput` 在螢幕內
+    隨機選一點，花 6-12 秒沿著彎曲路徑慢慢移過去，不點滑鼠。
+  - 你一動滑鼠，移動就立刻中斷，游標留在你放的位置，不會被搶走。
+    按 Esc 或 Ctrl+C 可以停止，結束時會恢復原本的電源設定。
+
+  詳細的參數（閒置多久才動、邊距多少等）請看 `controlMouse.cpp`
+  上方的 tuning 區段。
 # 重新建置ControlMouse專案
-  這個專案是用 MS visual studio 2019開發的。有興趣研究的人可以參考一下這個網址 https://visualstudio.microsoft.com
+  這個專案是用 MS Visual Studio 2019開發的。有興趣研究的人可以參考一下這個網址 https://visualstudio.microsoft.com
