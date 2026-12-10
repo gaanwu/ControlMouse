@@ -1,100 +1,246 @@
-﻿// controlMouse.cpp : 此檔案包含 'main' 函式。程式會於該處開始執行及結束執行。
+// controlMouse.cpp : v2.0
+// Keep Windows awake the way media players do, and only jiggle the
+// mouse when the user has really been idle for a while.
 //
-#include <windows.h>
-#include <iostream>
+//  - Sleep / display-off are prevented with SetThreadExecutionState
+//    (ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED).
+//    No mouse movement is needed for that part.
+//  - Mouse movement exists only for apps that watch "last input"
+//    (e.g. Teams / Slack presence). It uses SendInput, not
+//    SetCursorPos, picks a random point inside the (virtual) screen,
+//    and moves there slowly along a curved path over 6-12 seconds.
+//  - No clicks. A click on a random point can select text, follow a
+//    link, or open a context menu.
+//  - Any real user input aborts a move immediately, and the cursor
+//    is left where the user put it (never yanked to the target).
+//  - Press Esc in the console window, or Ctrl+C, to stop cleanly
+//    and restore the normal power policy.
 
-void moveto(int x, int y)
+#include <windows.h>
+#include <cmath>
+#include <cstdint>
+#include <iostream>
+#include <random>
+
+// ---------------------------------------------------------------- tuning
+static const DWORD kIdleThresholdMs = 180000;  // 3 min idle before jiggling
+static const DWORD kPollMs          = 5000;    // how often to check idle
+static const DWORD kKeepAwakeMs     = 60000;   // re-assert execution state
+static const int   kMarginPx        = 100;     // keep target away from edges
+static const int   kAbortPx         = 15;      // user moved this far = abort
+// ------------------------------------------------------------------------
+
+static volatile bool g_stop = false;
+
+static BOOL WINAPI CtrlHandler(DWORD type)
 {
-    POINT p;
-	POINT Check_P;
-    GetCursorPos(&p);
-    int diffx, diffy;
-    diffx = x > p.x ? 1 : -1;
-    diffy = y > p.y ? 1 : -1;
-    //std::cout << "diffx=" << diffx << "diffy=" << diffy << "\n";
-    for (int i = 0;i < 100;i++)
-    {
-        SetCursorPos((int)(p.x + (diffx * i)), (int)(p.y + (diffx * i)));
-        Sleep(10);
-		GetCursorPos(&Check_P);
-		if((abs(Check_P.x - p.x) + abs(Check_P.y - p.y)) > 10 )
-		{
-			//user bread
-			i=101;
-		}
+    if (type == CTRL_C_EVENT || type == CTRL_CLOSE_EVENT ||
+        type == CTRL_BREAK_EVENT) {
+        g_stop = true;
+        return TRUE;
     }
-    SetCursorPos(x,y);
+    return FALSE;
+}
+
+static void RestorePowerPolicy()
+{
+    // ES_CONTINUOUS alone clears the request.
+    SetThreadExecutionState(ES_CONTINUOUS);
+}
+
+static void HoldAwake()
+{
+    SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED |
+                            ES_DISPLAY_REQUIRED);
+}
+
+// Milliseconds since the last real-or-injected input event.
+static ULONGLONG IdleMs()
+{
+    LASTINPUTINFO info = {};
+    info.cbSize = sizeof(info);
+    if (!GetLastInputInfo(&info)) {
+        return 0;
+    }
+    // dwTime is a GetTickCount() value; GetTickCount64() shares its epoch.
+    return GetTickCount64() - static_cast<ULONGLONG>(info.dwTime);
+}
+
+static double EaseInOut(double t)
+{
+    // Cubic ease-in-out: slow start, faster middle, slow arrival.
+    if (t < 0.5) {
+        return 4.0 * t * t * t;
+    }
+    const double u = -2.0 * t + 2.0;
+    return 1.0 - (u * u * u) / 2.0;
+}
+
+static void SendMouseAbsolute(int x, int y)
+{
+    const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    const int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    if (vw <= 1 || vh <= 1) {
+        return;
+    }
+    INPUT input = {};
+    input.type = INPUT_MOUSE;
+    input.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+    input.mi.dx = static_cast<LONG>((static_cast<double>(x - vx) * 65535.0) /
+                                    static_cast<double>(vw - 1));
+    input.mi.dy = static_cast<LONG>((static_cast<double>(y - vy) * 65535.0) /
+                                    static_cast<double>(vh - 1));
+    SendInput(1, &input, sizeof(input));
+}
+
+static bool UserTookOver(int expectedX, int expectedY)
+{
+    POINT p = {};
+    if (!GetCursorPos(&p)) {
+        return false;
+    }
+    const int dx = p.x - expectedX;
+    const int dy = p.y - expectedY;
+    return (dx * dx + dy * dy) > (kAbortPx * kAbortPx);
+}
+
+// Move from the current cursor position to a random on-screen point
+// along a quadratic Bezier curve. Returns false if the user moved
+// the mouse (or pressed Esc) mid-move, so the caller can stop.
+static bool MoveToRandomPoint(std::mt19937& rng)
+{
+    const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    const int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    if (vw <= 2 * kMarginPx || vh <= 2 * kMarginPx) {
+        return false;
+    }
+
+    POINT start = {};
+    if (!GetCursorPos(&start)) {
+        return false;
+    }
+
+    std::uniform_int_distribution<int> distX(vx + kMarginPx,
+                                             vx + vw - kMarginPx);
+    std::uniform_int_distribution<int> distY(vy + kMarginPx,
+                                             vy + vh - kMarginPx);
+    std::uniform_int_distribution<int> distMs(6000, 12000);
+    std::uniform_real_distribution<double> distBend(-100.0, 100.0);
+
+    int targetX = distX(rng);
+    int targetY = distY(rng);
+    // Avoid a pointless tiny hop: retry a few times for some distance.
+    for (int i = 0; i < 5; i++) {
+        const int dx = targetX - start.x;
+        const int dy = targetY - start.y;
+        if (dx * dx + dy * dy >= 200 * 200) {
+            break;
+        }
+        targetX = distX(rng);
+        targetY = distY(rng);
+    }
+
+    // Bezier control point: midpoint pushed sideways by a random
+    // amount, so the path curves instead of being a straight line.
+    const double midX = (start.x + targetX) / 2.0;
+    const double midY = (start.y + targetY) / 2.0;
+    double dirX = static_cast<double>(targetX - start.x);
+    double dirY = static_cast<double>(targetY - start.y);
+    const double len = std::sqrt(dirX * dirX + dirY * dirY);
+    if (len < 1.0) {
+        return false;
+    }
+    dirX /= len;
+    dirY /= len;
+    const double bend = distBend(rng);
+    const double ctrlX = midX + (-dirY * bend);
+    const double ctrlY = midY + (dirX * bend);
+
+    const int durationMs = distMs(rng);
+    const int stepMs = 50;
+    const int steps = durationMs / stepMs;
+    std::cout << "Idle move: (" << start.x << ", " << start.y << ") -> ("
+              << targetX << ", " << targetY << ") over "
+              << (durationMs / 1000.0) << "s\n";
+
+    int lastX = start.x;
+    int lastY = start.y;
+    for (int i = 1; i <= steps; i++) {
+        if (g_stop) {
+            return false;
+        }
+        if ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0) {
+            std::cout << "Esc pressed, stopping.\n";
+            g_stop = true;
+            return false;
+        }
+        // The user moved the mouse since our last step: abort and
+        // leave the cursor exactly where they put it.
+        if (UserTookOver(lastX, lastY)) {
+            std::cout << "User moved the mouse, move aborted.\n";
+            return false;
+        }
+        const double t = static_cast<double>(i) / steps;
+        const double e = EaseInOut(t);
+        // Quadratic Bezier at parameter e.
+        const double u = 1.0 - e;
+        const double x = u * u * start.x + 2.0 * u * e * ctrlX + e * e * targetX;
+        const double y = u * u * start.y + 2.0 * u * e * ctrlY + e * e * targetY;
+        lastX = static_cast<int>(std::lround(x));
+        lastY = static_cast<int>(std::lround(y));
+        SendMouseAbsolute(lastX, lastY);
+        Sleep(stepMs);
+    }
+    return true;
 }
 
 int main()
 {
-    bool leave=false;
-    int count=0;
-    LONG previous_x, previous_y;
-    POINT p;
-    GetCursorPos(&p);
-    previous_x = p.x;
-    previous_y = p.y;
-    //std::cout << "p.x=" << p.x<< "p.y=" << p.y << "\n";
-    while (!leave)
-    {
-        GetCursorPos(&p);
-        if ((p.x == previous_x) && (p.y == previous_y))
-        {
-            //std::cout << "Match!\n";
-            //update xy
-            previous_x = p.x;
-            previous_y = p.y;
-            if ((p.x) >= 800)
-            {
-                previous_x = 0;
-            }
-            if ((p.y) >= 600)
-            {
-                previous_y = 0;
-            }
-            //SetCursorPos((int)(previous_x +20),(int)(previous_y +20));
-            moveto((int)(previous_x + 100), (int)(previous_y + 100));
-            count++;
-            //std::cout << "Move to"<< "p.x=" << (int)(previous_x + 20) << "p.y=" << (int)(previous_y + 20) << "\n";
-        }
-        else
-        {
-            //std::cout << "no Match!\n";
-            GetCursorPos(&p);
-            //update xy
-            previous_x = p.x;
-            previous_y = p.y;
-            //std::cout << "p.x=" << p.x << "p.y=" << p.y << "\n";
+    std::random_device rd;
+    std::mt19937 rng(rd());
+
+    SetConsoleCtrlHandler(CtrlHandler, TRUE);
+    HoldAwake();
+    std::cout << "ControlMouse v2.0 started.\n"
+              << "Holding display + system awake "
+                 "(SetThreadExecutionState).\n"
+              << "Mouse will only move after "
+              << (kIdleThresholdMs / 60000) << " min idle, "
+              << "to a random point, no clicks.\n"
+              << "Press Esc or Ctrl+C to stop.\n";
+
+    ULONGLONG lastKeepAwakeMs = GetTickCount64();
+    while (!g_stop) {
+        if ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0) {
+            std::cout << "Esc pressed, stopping.\n";
+            break;
         }
 
-        if (count >= 30)
-        {
-            count = 0;
-            mouse_event(MOUSEEVENTF_RIGHTDOWN, p.x, p.y,0,0);
-            mouse_event(MOUSEEVENTF_RIGHTUP, p.x, p.y, 0, 0);
+        const ULONGLONG now = GetTickCount64();
+        if (now - lastKeepAwakeMs >= kKeepAwakeMs) {
+            HoldAwake();
+            lastKeepAwakeMs = now;
         }
-        //GetCursorPos(&p);
-        //std::cout << "p.x="<<p.x << "p.y=" << p.y <<"\n";
-        printf("p.x= %d p.y= %d \n",p.x,p.y);
-        //SetCursorPos(200, 200);
-        Sleep(1000);
 
+        if (IdleMs() >= kIdleThresholdMs) {
+            MoveToRandomPoint(rng);
+            // After a move (or an abort), wait for fresh idle time
+            // to build up again instead of moving in a tight loop.
+            // Polling below will naturally do this, because any
+            // injected move resets GetLastInputInfo.
+        }
+
+        // Sleep in small slices so Esc / Ctrl+C responds promptly.
+        for (DWORD slept = 0; slept < kPollMs && !g_stop; slept += 250) {
+            Sleep(250);
+        }
     }
 
-
-    std::cout << "control end!!\n";
-
+    RestorePowerPolicy();
+    std::cout << "ControlMouse stopped, power policy restored.\n";
     return 0;
 }
-
-// 執行程式: Ctrl + F5 或 [偵錯] > [啟動但不偵錯] 功能表
-// 偵錯程式: F5 或 [偵錯] > [啟動偵錯] 功能表
-
-// 開始使用的提示: 
-//   1. 使用 [方案總管] 視窗，新增/管理檔案
-//   2. 使用 [Team Explorer] 視窗，連線到原始檔控制
-//   3. 使用 [輸出] 視窗，參閱組建輸出與其他訊息
-//   4. 使用 [錯誤清單] 視窗，檢視錯誤
-//   5. 前往 [專案] > [新增項目]，建立新的程式碼檔案，或是前往 [專案] > [新增現有項目]，將現有程式碼檔案新增至專案
-//   6. 之後要再次開啟此專案時，請前往 [檔案] > [開啟] > [專案]，然後選取 .sln 檔案
