@@ -2,6 +2,16 @@
 // Keep Windows awake the way media players do, and only jiggle the
 // mouse when the user has really been idle for a while.
 //
+// Usage: controlMouse.exe [idle_minutes]
+//   - No argument (default 0): take over the mouse immediately on
+//     start. If the user moves the mouse, the move aborts at once
+//     and the program goes back to normal mode; from then on it
+//     only moves after 3 minutes idle, as below.
+//   - controlMouse.exe 5: wait until 5 minutes idle before the
+//     first move; after that, the cycle is always 3 minutes idle.
+//   - Any other value is minutes (0 or more). Invalid / negative
+//     values print usage and exit.
+//
 //  - Sleep / display-off are prevented with SetThreadExecutionState
 //    (ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED).
 //    No mouse movement is needed for that part.
@@ -29,6 +39,7 @@
 #include <windows.h>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <random>
 
@@ -208,8 +219,28 @@ static bool MoveToRandomPoint(std::mt19937& rng)
     return true;
 }
 
-int main()
+int main(int argc, char* argv[])
 {
+    // First-move idle threshold, in minutes. Default 0 = move
+    // immediately on start. After the first move (completed or
+    // aborted by the user), the cycle is always kIdleThresholdMs.
+    DWORD firstIdleThresholdMs = 0;
+    if (argc >= 2) {
+        char* end = nullptr;
+        const long minutes = std::strtol(argv[1], &end, 10);
+        if (argc > 2 || end == argv[1] || *end != '\0' || minutes < 0 ||
+            minutes > 1440) {
+            std::cerr << "Usage: controlMouse.exe [idle_minutes]\n"
+                      << "  idle_minutes: 0 (default) = move immediately,\n"
+                      << "  otherwise wait that many minutes idle before\n"
+                      << "  the first move. After that, moves happen\n"
+                      << "  after 3 minutes idle.\n";
+            return 1;
+        }
+        firstIdleThresholdMs =
+            static_cast<DWORD>(minutes) * 60 * 1000;
+    }
+
     std::random_device rd;
     std::mt19937 rng(rd());
 
@@ -217,12 +248,22 @@ int main()
     HoldAwake();
     std::cout << "ControlMouse v2.0 started.\n"
               << "Holding display + system awake "
-                 "(SetThreadExecutionState).\n"
-              << "Mouse will only move after "
+                 "(SetThreadExecutionState).\n";
+    if (firstIdleThresholdMs == 0) {
+        std::cout << "First move: immediately (no argument = 0).\n"
+                  << "Move the mouse to abort it and go back to\n"
+                  << "normal mode.\n";
+    } else {
+        std::cout << "First move: after "
+                  << (firstIdleThresholdMs / 60000)
+                  << " min idle.\n";
+    }
+    std::cout << "After the first move, mouse will only move after "
               << (kIdleThresholdMs / 60000) << " min idle, "
               << "to a random point, no clicks.\n"
               << "Press Esc or Ctrl+C to stop.\n";
 
+    bool firstMoveDone = false;
     ULONGLONG lastKeepAwakeMs = GetTickCount64();
     while (!g_stop) {
         if ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0) {
@@ -236,7 +277,18 @@ int main()
             lastKeepAwakeMs = now;
         }
 
-        if (IdleMs() >= kIdleThresholdMs) {
+        if (!firstMoveDone) {
+            // The immediate first move must not wait for IdleMs():
+            // launching the program itself counts as input, so
+            // IdleMs() would be near 0 at startup.
+            if (firstIdleThresholdMs == 0 ||
+                IdleMs() >= firstIdleThresholdMs) {
+                MoveToRandomPoint(rng);
+                // Completed or aborted by the user: either way the
+                // first round is over, and the 3-minute cycle starts.
+                firstMoveDone = true;
+            }
+        } else if (IdleMs() >= kIdleThresholdMs) {
             MoveToRandomPoint(rng);
             // After a move (or an abort), wait for fresh idle time
             // to build up again instead of moving in a tight loop.
