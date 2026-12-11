@@ -1,0 +1,41 @@
+name: Windows build
+
+# Purpose: at least prove the code compiles on Windows.
+# This repo is written on Linux, where it cannot be compiled,
+# so every push / PR must pass this Windows build before merge.
+on:
+  push:
+    branches: [main, feature/v2-keep-awake]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build with CMake (MSVC, x64 Release)
+        run: |
+          cmake -S . -B build -A x64
+          cmake --build build --config Release
+          if (!(Test-Path build\Release\controlMouse.exe)) { throw "controlMouse.exe not found after CMake build" }
+
+      - name: Smoke test (start, run 5s, stop)
+        shell: powershell
+        run: |
+          $p = Start-Process -FilePath "build\Release\controlMouse.exe" -PassThru -NoNewWindow
+          Start-Sleep -Seconds 5
+          if ($p.HasExited) { throw "controlMouse.exe exited early (exit code $($p.ExitCode))" }
+          Stop-Process -Id $p.Id -Force
+          Write-Host "smoke test OK: process ran for 5s without exiting"
+
+      - name: Build with build.bat (the path users use in VS Code)
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Run build.bat
+        shell: cmd
+        run: |
+          call build.bat
+          if not exist controlMouse.exe exit /b 1
+          echo build.bat OK
+  
