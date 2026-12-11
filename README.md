@@ -16,7 +16,7 @@
     Each move is slow (6-12 seconds) along a curved path, using
     `SendInput`. No clicks. If you move the mouse, the current
     move aborts at once and the program goes back to normal mode;
-    a new takeover round starts after 3 minutes idle. Run
+    a new takeover round starts after 1.5 minutes idle. Run
     `controlMouse.exe 5` to wait 5 minutes idle before the first
     round instead (any number of minutes, 0-1440).
   - Any real mouse movement aborts a move immediately, and the
@@ -68,10 +68,10 @@
     覺得你還在。不帶參數（預設 0）時，一啟動就立刻接管滑鼠，
     而且不會停：移到第一個點之後，馬上再挑一個隨機點繼續走，
     中間不等待，一直到你動滑鼠才中斷、回到正常模式，之後
-    每輪要閒置滿 3 分鐘才會再開始新一輪接管。每次移動都是
+    每輪要閒置滿 1 分半鐘才會再開始新一輪接管。每次移動都是
     花 6-12 秒沿著彎曲路徑慢慢移過去，不點滑鼠。想等久一點
     再開始第一次接管，就帶分鐘數，例如 `controlMouse.exe 5`
-    就是閒置 5 分鐘後才第一次動，之後一樣是每輪 3 分鐘。
+    就是閒置 5 分鐘後才第一次動，之後一樣是每輪 1 分半鐘。
   - 你一動滑鼠，移動就立刻中斷，游標留在你放的位置，不會被搶走。
     按 Esc 或 Ctrl+C 可以停止，結束時會恢復原本的電源設定。
 

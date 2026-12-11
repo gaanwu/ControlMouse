@@ -9,10 +9,10 @@
 //     in between. This is takeover mode. If the user moves the
 //     mouse, the current move aborts at once and the program goes
 //     back to normal mode; from then on it only starts a new
-//     takeover round after 3 minutes idle, as below.
+//     takeover round after 1.5 minutes idle, as below.
 //   - controlMouse.exe 5: wait until 5 minutes idle before the
 //     first takeover round; after that, a new round starts after
-//     3 minutes idle. Each round moves continuously until the
+//     1.5 minutes idle. Each round moves continuously until the
 //     user moves the mouse.
 //   - Any other value is minutes (0 or more). Invalid / negative
 //     values print usage and exit.
@@ -49,7 +49,7 @@
 #include <random>
 
 // ---------------------------------------------------------------- tuning
-static const DWORD kIdleThresholdMs = 180000;  // 3 min idle before jiggling
+static const DWORD kIdleThresholdMs = 90000;   // 1.5 min idle between rounds
 static const DWORD kPollMs          = 5000;    // how often to check idle
 static const DWORD kKeepAwakeMs     = 60000;   // re-assert execution state
 static const int   kMarginPx        = 100;     // keep target away from edges
@@ -240,7 +240,7 @@ int main(int argc, char* argv[])
                       << "  idle_minutes: 0 (default) = move immediately,\n"
                       << "  otherwise wait that many minutes idle before\n"
                       << "  the first takeover round. After that, a new\n"
-                      << "  round starts after 3 minutes idle.\n";
+                      << "  round starts after 1.5 minutes idle.\n";
             return 1;
         }
         firstIdleThresholdMs =
@@ -266,7 +266,7 @@ int main(int argc, char* argv[])
     }
     std::cout << "After the first round, a new takeover round\n"
               << "starts after "
-              << (kIdleThresholdMs / 60000) << " min idle, "
+              << (kIdleThresholdMs / 60000.0) << " min idle, "
               << "and moves continuously until you move the mouse.\n"
               << "Press Esc or Ctrl+C to stop.\n";
 
