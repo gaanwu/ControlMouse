@@ -22,6 +22,33 @@
 # Re-build the project
   This project is developed by using MS Visual Studio 2019. and you can get it from the link https://visualstudio.microsoft.com
 
+  ## VS Code (general Windows build, no full Visual Studio needed)
+  VS Code 本身只是編輯器，沒有編譯器，.sln 也打不開。
+  所以 v2.0 改成更通用的建置方式，任選一種編譯器即可：
+
+  1. 先裝一個編譯器（擇一）：
+     - Visual Studio Build Tools（只有 C++ 建置工具，不用裝完整 VS）：
+       https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022
+       安裝時勾選「使用 C++ 的桌面開發」。
+     - 或 MinGW-w64（MSYS2）：`pacman -S mingw-w64-x86_64-gcc`
+     - 或 LLVM Clang for Windows。
+  2. 在 VS Code 裡打開這個資料夾，裝好 C/C++ 擴充套件。
+  3. 最簡單：直接雙擊執行 `build.bat`，它會自動找 cl.exe / g++.exe / clang++.exe，
+     建出 `controlMouse.exe`，再執行它。
+  4. 或在 VS Code 按 Ctrl+Shift+B（建置），再按 F5（執行）。
+     已經附好 `.vscode/tasks.json` 和 `.vscode/launch.json`。
+  5. 或用 CMake（需要 CMake + 上面任一編譯器）：
+     ```
+     cmake -S . -B build
+     cmake --build build --config Release
+     ```
+     MSVC 的 exe 在 `build\Release\controlMouse.exe`，
+     MinGW / Clang 的在 `build\controlMouse.exe`。
+
+  程式本身是標準 C++17 + Win32 API，沒有用到 MSVC 專屬語法，
+  所以 MSVC、MinGW、Clang 都能編。`controlMouse.cpp` 開頭已定義
+  `WINVER / _WIN32_WINNT = 0x0601`，MinGW 也能用 `GetTickCount64`。
+
 ----------------------------------------------------------------------------------------------------------------------------------------
 # 功能簡述
   這是一個很簡單的 win32 console mode 程式，v2.0 改用媒體播放器的做法

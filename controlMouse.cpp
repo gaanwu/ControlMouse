@@ -16,6 +16,16 @@
 //  - Press Esc in the console window, or Ctrl+C, to stop cleanly
 //    and restore the normal power policy.
 
+// GetTickCount64 / GetLastInputInfo need Windows Vista+.
+// Define this before <windows.h> so MinGW-w64 (which defaults to an
+// older target) also exposes them. MSVC is unaffected.
+#ifndef WINVER
+#define WINVER 0x0601
+#endif
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0601
+#endif
+
 #include <windows.h>
 #include <cmath>
 #include <cstdint>
