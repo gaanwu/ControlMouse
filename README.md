@@ -10,13 +10,15 @@
     ES_DISPLAY_REQUIRED)`. No mouse movement is needed for that.
   - Mouse movement is only for apps that watch "last input"
     (e.g. Teams / Slack presence). By default (no argument) the
-    cursor moves immediately on start, to a random point inside
-    the screen, slowly (6-12 seconds) along a curved path, using
-    `SendInput`. No clicks. If you move the mouse, the move aborts
-    at once and the program goes back to normal mode; after that
-    it only moves after 3 minutes idle. Run
+    program takes over the mouse immediately on start and keeps
+    moving: as soon as one random move finishes, it picks another
+    random point and moves again, with no waiting in between.
+    Each move is slow (6-12 seconds) along a curved path, using
+    `SendInput`. No clicks. If you move the mouse, the current
+    move aborts at once and the program goes back to normal mode;
+    a new takeover round starts after 3 minutes idle. Run
     `controlMouse.exe 5` to wait 5 minutes idle before the first
-    move instead (any number of minutes, 0-1440).
+    round instead (any number of minutes, 0-1440).
   - Any real mouse movement aborts a move immediately, and the
     cursor is left where you put it. Press Esc or Ctrl+C to stop;
     the normal power policy is restored on exit.
@@ -64,11 +66,12 @@
     這部分完全不需要動滑鼠。
   - 滑鼠移動只是為了讓看「最後輸入時間」的程式（例如 Teams）
     覺得你還在。不帶參數（預設 0）時，一啟動就立刻接管滑鼠，
-    隨機選一點、花 6-12 秒沿著彎曲路徑慢慢移過去，不點滑鼠。
-    你一動滑鼠就立刻中斷、回到正常模式，之後每輪要閒置滿
-    3 分鐘才會再動。想等久一點再開始第一次移動，就帶分鐘數，
-    例如 `controlMouse.exe 5` 就是閒置 5 分鐘後才第一次動，
-    之後一樣是每輪 3 分鐘。
+    而且不會停：移到第一個點之後，馬上再挑一個隨機點繼續走，
+    中間不等待，一直到你動滑鼠才中斷、回到正常模式，之後
+    每輪要閒置滿 3 分鐘才會再開始新一輪接管。每次移動都是
+    花 6-12 秒沿著彎曲路徑慢慢移過去，不點滑鼠。想等久一點
+    再開始第一次接管，就帶分鐘數，例如 `controlMouse.exe 5`
+    就是閒置 5 分鐘後才第一次動，之後一樣是每輪 3 分鐘。
   - 你一動滑鼠，移動就立刻中斷，游標留在你放的位置，不會被搶走。
     按 Esc 或 Ctrl+C 可以停止，結束時會恢復原本的電源設定。
 

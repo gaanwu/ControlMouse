@@ -4,11 +4,16 @@
 //
 // Usage: controlMouse.exe [idle_minutes]
 //   - No argument (default 0): take over the mouse immediately on
-//     start. If the user moves the mouse, the move aborts at once
-//     and the program goes back to normal mode; from then on it
-//     only moves after 3 minutes idle, as below.
+//     start, and keep moving: as soon as one random move finishes,
+//     pick another random point and move again, with no waiting
+//     in between. This is takeover mode. If the user moves the
+//     mouse, the current move aborts at once and the program goes
+//     back to normal mode; from then on it only starts a new
+//     takeover round after 3 minutes idle, as below.
 //   - controlMouse.exe 5: wait until 5 minutes idle before the
-//     first move; after that, the cycle is always 3 minutes idle.
+//     first takeover round; after that, a new round starts after
+//     3 minutes idle. Each round moves continuously until the
+//     user moves the mouse.
 //   - Any other value is minutes (0 or more). Invalid / negative
 //     values print usage and exit.
 //
@@ -221,9 +226,10 @@ static bool MoveToRandomPoint(std::mt19937& rng)
 
 int main(int argc, char* argv[])
 {
-    // First-move idle threshold, in minutes. Default 0 = move
-    // immediately on start. After the first move (completed or
-    // aborted by the user), the cycle is always kIdleThresholdMs.
+    // First-round idle threshold, in minutes. Default 0 = take
+    // over immediately on start. After the first round (ended by
+    // the user moving the mouse), a new round starts after
+    // kIdleThresholdMs idle.
     DWORD firstIdleThresholdMs = 0;
     if (argc >= 2) {
         char* end = nullptr;
@@ -233,8 +239,8 @@ int main(int argc, char* argv[])
             std::cerr << "Usage: controlMouse.exe [idle_minutes]\n"
                       << "  idle_minutes: 0 (default) = move immediately,\n"
                       << "  otherwise wait that many minutes idle before\n"
-                      << "  the first move. After that, moves happen\n"
-                      << "  after 3 minutes idle.\n";
+                      << "  the first takeover round. After that, a new\n"
+                      << "  round starts after 3 minutes idle.\n";
             return 1;
         }
         firstIdleThresholdMs =
@@ -258,12 +264,13 @@ int main(int argc, char* argv[])
                   << (firstIdleThresholdMs / 60000)
                   << " min idle.\n";
     }
-    std::cout << "After the first move, mouse will only move after "
+    std::cout << "After the first round, a new takeover round\n"
+              << "starts after "
               << (kIdleThresholdMs / 60000) << " min idle, "
-              << "to a random point, no clicks.\n"
+              << "and moves continuously until you move the mouse.\n"
               << "Press Esc or Ctrl+C to stop.\n";
 
-    bool firstMoveDone = false;
+    bool firstRoundDone = false;
     ULONGLONG lastKeepAwakeMs = GetTickCount64();
     while (!g_stop) {
         if ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0) {
@@ -277,23 +284,28 @@ int main(int argc, char* argv[])
             lastKeepAwakeMs = now;
         }
 
-        if (!firstMoveDone) {
-            // The immediate first move must not wait for IdleMs():
-            // launching the program itself counts as input, so
-            // IdleMs() would be near 0 at startup.
-            if (firstIdleThresholdMs == 0 ||
-                IdleMs() >= firstIdleThresholdMs) {
-                MoveToRandomPoint(rng);
-                // Completed or aborted by the user: either way the
-                // first round is over, and the 3-minute cycle starts.
-                firstMoveDone = true;
+        const bool firstRoundDue =
+            !firstRoundDone &&
+            (firstIdleThresholdMs == 0 ||
+             IdleMs() >= firstIdleThresholdMs);
+        const bool nextRoundDue =
+            firstRoundDone && IdleMs() >= kIdleThresholdMs;
+        if (firstRoundDue || nextRoundDue) {
+            // Takeover round: move continuously, one random point
+            // after another, with no idle wait in between. The
+            // round ends only when the user moves the mouse (or
+            // presses Esc / Ctrl+C), which aborts the current move.
+            // A completed move returns true, so loop again at once;
+            // an aborted move returns false and ends the round.
+            while (!g_stop && MoveToRandomPoint(rng)) {
+                // No Sleep / idle wait here: takeover mode means
+                // keep moving. The move itself takes 6-12 seconds.
             }
-        } else if (IdleMs() >= kIdleThresholdMs) {
-            MoveToRandomPoint(rng);
-            // After a move (or an abort), wait for fresh idle time
-            // to build up again instead of moving in a tight loop.
-            // Polling below will naturally do this, because any
-            // injected move resets GetLastInputInfo.
+            firstRoundDone = true;
+            // After a round (completed moves + one abort), wait for
+            // fresh idle time to build up again. Polling below will
+            // naturally do this, because any injected move resets
+            // GetLastInputInfo, and a user abort counts as input.
         }
 
         // Sleep in small slices so Esc / Ctrl+C responds promptly.
